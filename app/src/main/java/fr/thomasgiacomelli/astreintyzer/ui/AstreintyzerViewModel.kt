@@ -123,7 +123,9 @@ class AstreintyzerViewModel(application: Application) : AndroidViewModel(applica
                         nature = nature,
                         taskDurationMinutes = taskDurationMinutes,
                         relocationNeeded = relocationNeeded,
-                        isResolved = isResolved
+                        isResolved = isResolved,
+                        callTimestamp = callTimestamp,
+                        callDurationSeconds = callDurationSeconds
                     )
                     repository.updateTask(updated)
                 } else {
