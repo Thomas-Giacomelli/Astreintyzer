@@ -5,8 +5,8 @@ import android.content.Context
 import android.content.Intent
 import android.telephony.TelephonyManager
 import android.util.Log
-import fr.thomasgiacomelli.astreintyzer.util.AlarmScheduler
 import fr.thomasgiacomelli.astreintyzer.util.CallStateManager
+import fr.thomasgiacomelli.astreintyzer.util.NotificationHelper
 
 class CallReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -20,9 +20,8 @@ class CallReceiver : BroadcastReceiver() {
                     TelephonyManager.EXTRA_STATE_IDLE -> {
                         if (CallStateManager.wasOffhook(context)) {
                             val (timestamp, durationSec) = CallStateManager.onCallEnded(context)
-                            AlarmScheduler.scheduleNotification(
+                            NotificationHelper.showCallEndedNotification(
                                 context = context,
-                                delayMillis = 30_000L,
                                 callTimestamp = timestamp,
                                 callDurationSeconds = durationSec
                             )
