@@ -65,6 +65,7 @@ import androidx.core.content.ContextCompat
 import fr.thomasgiacomelli.astreintyzer.data.entity.TaskEntity
 import fr.thomasgiacomelli.astreintyzer.ui.AstreintyzerViewModel
 import fr.thomasgiacomelli.astreintyzer.ui.components.TaskCard
+import fr.thomasgiacomelli.astreintyzer.ui.dialogs.DeleteTaskConfirmationDialog
 import fr.thomasgiacomelli.astreintyzer.ui.dialogs.EndPeriodDialog
 import fr.thomasgiacomelli.astreintyzer.ui.dialogs.TaskDialog
 import fr.thomasgiacomelli.astreintyzer.ui.screens.SettingsDialog
@@ -140,6 +141,9 @@ fun AstreintyzerMainScreen(viewModel: AstreintyzerViewModel) {
 
     var editingTask by remember { mutableStateOf<TaskEntity?>(null) }
     var showTaskDialog by remember { mutableStateOf(false) }
+
+    var showDeleteConfirmation by remember { mutableStateOf(false) }
+    var taskToDelete by remember { mutableStateOf<TaskEntity?>(null) }
 
     var defaultCallTimestamp by remember { mutableLongStateOf(0L) }
     var defaultCallDurationSeconds by remember { mutableLongStateOf(0L) }
@@ -382,7 +386,10 @@ fun AstreintyzerMainScreen(viewModel: AstreintyzerViewModel) {
                                 defaultCallDurationSeconds = 0L
                                 showTaskDialog = true
                             },
-                            onDeleteTask = { viewModel.deleteTask(it) }
+                            onDeleteTask = {
+                                taskToDelete = it
+                                showDeleteConfirmation = true
+                            }
                         )
                     }
                 }
@@ -407,6 +414,21 @@ fun AstreintyzerMainScreen(viewModel: AstreintyzerViewModel) {
                     callDurationSeconds = callDurationSeconds
                 )
                 showTaskDialog = false
+            }
+        )
+    }
+
+    if (showDeleteConfirmation) {
+        DeleteTaskConfirmationDialog(
+            task = taskToDelete,
+            onConfirm = {
+                taskToDelete?.let { viewModel.deleteTask(it) }
+                showDeleteConfirmation = false
+                taskToDelete = null
+            },
+            onDismiss = {
+                showDeleteConfirmation = false
+                taskToDelete = null
             }
         )
     }
