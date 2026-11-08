@@ -43,7 +43,8 @@ class AstreintyzerViewModel(application: Application) : AndroidViewModel(applica
 
     data class PendingCallTaskData(
         val callTimestamp: Long,
-        val callDurationSeconds: Long
+        val callDurationSeconds: Long,
+        val requestId: Long = 0L
     )
 
     private val _pendingCallTaskData = MutableStateFlow<PendingCallTaskData?>(null)
@@ -62,8 +63,8 @@ class AstreintyzerViewModel(application: Application) : AndroidViewModel(applica
         }
     }
 
-    fun setPendingCallTaskData(timestamp: Long, durationSeconds: Long) {
-        _pendingCallTaskData.value = PendingCallTaskData(timestamp, durationSeconds)
+    fun setPendingCallTaskData(timestamp: Long, durationSeconds: Long, requestId: Long = 0L) {
+        _pendingCallTaskData.value = PendingCallTaskData(timestamp, durationSeconds, requestId)
     }
 
     fun clearPendingCallTaskData() {

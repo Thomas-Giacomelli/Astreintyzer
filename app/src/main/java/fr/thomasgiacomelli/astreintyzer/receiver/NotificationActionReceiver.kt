@@ -18,10 +18,12 @@ class NotificationActionReceiver : BroadcastReceiver() {
                     val callDuration = intent.getLongExtra(NotificationHelper.EXTRA_CALL_DURATION, 60L)
 
                     val launchIntent = Intent(context, MainActivity::class.java).apply {
-                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
                         putExtra("open_create_task_dialog", true)
                         putExtra(NotificationHelper.EXTRA_CALL_TIMESTAMP, callTimestamp)
                         putExtra(NotificationHelper.EXTRA_CALL_DURATION, callDuration)
+                        // Add unique ID to ensure StateFlow emits new value
+                        putExtra("unique_request_id", System.currentTimeMillis())
                     }
                     context.startActivity(launchIntent)
                 }

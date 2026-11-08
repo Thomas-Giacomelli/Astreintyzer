@@ -62,6 +62,7 @@ object NotificationHelper {
 
         val soundUri = Uri.parse("android.resource://${context.packageName}/${R.raw.notif_sound}")
 
+        // Intent principal (tap sur la notification)
         val contentIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra(EXTRA_CALL_TIMESTAMP, callTimestamp)
@@ -75,18 +76,23 @@ object NotificationHelper {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val yesIntent = Intent(context, NotificationActionReceiver::class.java).apply {
+        // Action "Oui" : Full Screen Intent (allume l'écran, passe par-dessus le lock screen)
+        val yesIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
             action = ACTION_YES
             putExtra(EXTRA_CALL_TIMESTAMP, callTimestamp)
             putExtra(EXTRA_CALL_DURATION, callDurationSeconds)
+            putExtra("open_create_task_dialog", true)
+            putExtra("unique_request_id", System.currentTimeMillis())
         }
-        val yesPendingIntent = PendingIntent.getBroadcast(
+        val yesPendingIntent = PendingIntent.getActivity(
             context,
             1,
             yesIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        // Action "Non" : Broadcast classique (ferme juste la notification)
         val noIntent = Intent(context, NotificationActionReceiver::class.java).apply {
             action = ACTION_NO
         }
@@ -108,6 +114,7 @@ object NotificationHelper {
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .setContentIntent(contentPendingIntent)
+            .setFullScreenIntent(yesPendingIntent, true) // IMPORTANT : allume l'écran, bypass lock screen
             .addAction(0, "Oui", yesPendingIntent)
             .addAction(0, "Non", noPendingIntent)
 

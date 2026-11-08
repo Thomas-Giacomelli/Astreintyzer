@@ -5,8 +5,10 @@ import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.util.Log
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -33,6 +35,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Settings
 import fr.thomasgiacomelli.astreintyzer.ui.dialogs.InfoDialog
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -44,6 +47,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -63,6 +67,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import fr.thomasgiacomelli.astreintyzer.data.entity.TaskEntity
+import fr.thomasgiacomelli.astreintyzer.service.CallMonitoringService
 import fr.thomasgiacomelli.astreintyzer.ui.AstreintyzerViewModel
 import fr.thomasgiacomelli.astreintyzer.ui.components.TaskCard
 import fr.thomasgiacomelli.astreintyzer.ui.dialogs.DeleteTaskConfirmationDialog
@@ -96,9 +101,30 @@ class MainActivity : ComponentActivity() {
 
         handleIncomingIntent(intent)
 
+        // Demander l'exemption d'optimisation batterie
+        requestBatteryOptimizationExemption()
+
+        // Démarrer le service de surveillance d'appel
+        CallMonitoringService.startMonitoring(this)
+
         setContent {
             AstreintyzerTheme {
                 AstreintyzerMainScreen(viewModel = viewModel)
+            }
+        }
+    }
+
+    private fun requestBatteryOptimizationExemption() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            val powerManager = getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
+            if (!powerManager.isIgnoringBatteryOptimizations(packageName)) {
+                try {
+                    val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
+                    intent.data = Uri.parse("package:$packageName")
+                    startActivity(intent)
+                } catch (e: Exception) {
+                    Log.w("MainActivity", "Impossible de demander l'exemption d'optimisation batterie", e)
+                }
             }
         }
     }
@@ -112,12 +138,14 @@ class MainActivity : ComponentActivity() {
     private fun handleIncomingIntent(intent: Intent?) {
         if (intent == null) return
         val shouldOpenDialog = intent.getBooleanExtra("open_create_task_dialog", false)
-        if (shouldOpenDialog) {
+        val isYesAction = intent.action == NotificationHelper.ACTION_YES
+        if (shouldOpenDialog || isYesAction) {
             val timestamp = intent.getLongExtra(NotificationHelper.EXTRA_CALL_TIMESTAMP, System.currentTimeMillis())
             val duration = intent.getLongExtra(NotificationHelper.EXTRA_CALL_DURATION, 60L)
+            val requestId = intent.getLongExtra("unique_request_id", 0L)
             intent.removeExtra("open_create_task_dialog")
 
-            viewModel.setPendingCallTaskData(timestamp, duration)
+            viewModel.setPendingCallTaskData(timestamp, duration, requestId)
         }
     }
 }
@@ -344,6 +372,103 @@ fun AstreintyzerMainScreen(viewModel: AstreintyzerViewModel) {
                             ) {
                                 Text("Simuler (Immédiat)")
                             }
+                        }
+                    }
+                }
+            }
+
+            // État de la surveillance d'appel
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.tertiaryContainer
+                )
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(
+                        text = "Surveillance d'appels",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onTertiaryContainer
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    val monitoringState = remember { mutableStateOf("Vérification...") }
+                    val isMonitoring = remember { mutableStateOf(false) }
+
+                    LaunchedEffect(key1 = true) {
+                        // Vérifier si le service tourne
+                        val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+                        val services = manager.getRunningServices(Integer.MAX_VALUE)
+                        val serviceRunning = services.any { 
+                            it.service.className == "fr.thomasgiacomelli.astreintyzer.service.CallMonitoringService" 
+                        }
+                        isMonitoring.value = serviceRunning
+                        monitoringState.value = if (serviceRunning) "✅ Active (Foreground Service)" else "❌ Inactive"
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = monitoringState.value,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (isMonitoring.value) 
+                                MaterialTheme.colorScheme.primary 
+                            else 
+                                MaterialTheme.colorScheme.error
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = {
+                                if (isMonitoring.value) {
+                                    CallMonitoringService.stopMonitoring(context)
+                                    isMonitoring.value = false
+                                    monitoringState.value = "⏳ Arrêt en cours..."
+                                } else {
+                                    CallMonitoringService.startMonitoring(context)
+                                    isMonitoring.value = true
+                                    monitoringState.value = "✅ Active (Foreground Service)"
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                            colors = if (isMonitoring.value)
+                                androidx.compose.material3.ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.error
+                                )
+                            else
+                                androidx.compose.material3.ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.primary
+                                )
+                        ) {
+                            Text(if (isMonitoring.value) "Arrêter" else "Démarrer")
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                val powerManager = context.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !powerManager.isIgnoringBatteryOptimizations(context.packageName)) {
+                                    val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
+                                    intent.data = Uri.parse("package:${context.packageName}")
+                                    context.startActivity(intent)
+                                } else {
+                                    Toast.makeText(context, "Exemption déjà accordée", Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Exemption batterie")
                         }
                     }
                 }
