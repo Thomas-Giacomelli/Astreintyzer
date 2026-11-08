@@ -30,15 +30,21 @@ object CsvExporter {
             csvBuilder.append("Debut Periode;${dateFormat.format(Date(period.startDate))}\n")
             csvBuilder.append("Fin Periode;${dateFormat.format(Date(period.endDate))}\n\n")
 
-            csvBuilder.append("Date/Heure Appel;Duree Appel (sec);Duree Tache (min);Nature;Deplement;Resolut\n")
+            csvBuilder.append("Date/Heure Appel;Date de fin;Duree Appel (sec);Duree Tache (min);Nature;Deplacement necessaire;Resolut\n")
 
             for (task in tasks) {
-                val dateStr = if (task.callTimestamp > 0) dateFormat.format(Date(task.callTimestamp)) else dateFormat.format(Date(task.createdAt))
+                val callTimestamp = if (task.callTimestamp > 0) task.callTimestamp else task.createdAt
+                val dateStr = dateFormat.format(Date(callTimestamp))
+                
+                // Calculer la date de fin : date/heure appel + durée tâche (en minutes)
+                val endTimestamp = callTimestamp + (task.taskDurationMinutes.toLong() * 60 * 1000)
+                val endDateStr = dateFormat.format(Date(endTimestamp))
+                
                 val natureEscaped = task.nature.replace(";", ",").replace("\n", " ")
                 val relocationStr = if (task.relocationNeeded) "Oui" else "Non"
                 val resolvedStr = if (task.isResolved) "Oui" else "Non"
 
-                csvBuilder.append("$dateStr;${task.callDurationSeconds};${task.taskDurationMinutes};$natureEscaped;$relocationStr;$resolvedStr\n")
+                csvBuilder.append("$dateStr;$endDateStr;${task.callDurationSeconds};${task.taskDurationMinutes};$natureEscaped;$relocationStr;$resolvedStr\n")
             }
 
             val fileName = "astreinte_recap_${fileDateFormat.format(Date())}.csv"
