@@ -8,6 +8,8 @@ import fr.thomasgiacomelli.astreintyzer.data.entity.OnCallPeriodEntity
 import fr.thomasgiacomelli.astreintyzer.data.entity.TaskEntity
 import fr.thomasgiacomelli.astreintyzer.data.entity.UserEntity
 import java.io.File
+import java.io.FileOutputStream
+import java.nio.charset.StandardCharsets
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -50,7 +52,15 @@ object CsvExporter {
             val fileName = "astreinte_recap_${fileDateFormat.format(Date())}.csv"
             val cacheDir = File(context.cacheDir, "csv_exports").apply { mkdirs() }
             val file = File(cacheDir, fileName)
-            file.writeText(csvBuilder.toString(), Charsets.UTF_8)
+            
+            // Écrire avec BOM UTF-8 pour compatibilité Excel
+            val csvContent = csvBuilder.toString()
+            val bom = byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()) // UTF-8 BOM
+            val contentBytes = csvContent.toByteArray(StandardCharsets.UTF_8)
+            val outputStream = FileOutputStream(file)
+            outputStream.write(bom)
+            outputStream.write(contentBytes)
+            outputStream.close()
 
             val authority = "${context.packageName}.fileprovider"
             FileProvider.getUriForFile(context, authority, file)
