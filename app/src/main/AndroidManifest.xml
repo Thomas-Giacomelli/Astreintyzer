@@ -10,6 +10,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_PHONE_CALL" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
 
     <application
         android:allowBackup="true"
@@ -26,7 +28,9 @@
             android:exported="true"
             android:label="@string/app_name"
             android:theme="@style/Theme.Astreintyzer"
-            android:windowSoftInputMode="adjustResize">
+            android:windowSoftInputMode="adjustResize"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
 
@@ -43,12 +47,13 @@
             </intent-filter>
         </receiver>
 
-        <!-- Receiver pour écouter le redémarrage du téléphone -->
+        <!-- Receiver pour écouter le redémarrage du téléphone + MAJ app -->
         <receiver
             android:name=".receiver.BootReceiver"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
 
@@ -66,7 +71,8 @@
         <service
             android:name=".service.CallMonitoringService"
             android:exported="false"
-            android:foregroundServiceType="dataSync" />
+            android:foregroundServiceType="dataSync|phoneCall"
+            android:stopWithTask="false" />
 
         <!-- FileProvider pour partager les fichiers CSV d'export d'astreinte -->
         <provider

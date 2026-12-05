@@ -80,7 +80,12 @@ import fr.thomasgiacomelli.astreintyzer.util.CallStateManager
 import fr.thomasgiacomelli.astreintyzer.util.CsvExporter
 import fr.thomasgiacomelli.astreintyzer.util.EmailHelper
 import fr.thomasgiacomelli.astreintyzer.util.NotificationHelper
+import fr.thomasgiacomelli.astreintyzer.worker.ServiceWatchdogWorker
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.PeriodicWorkRequest
+import androidx.work.WorkManager
 import kotlinx.coroutines.launch
+import java.util.concurrent.TimeUnit
 
 class MainActivity : ComponentActivity() {
 
@@ -104,14 +109,37 @@ class MainActivity : ComponentActivity() {
         // Demander l'exemption d'optimisation batterie
         requestBatteryOptimizationExemption()
 
-        // Démarrer le service de surveillance d'appel
-        CallMonitoringService.startMonitoring(this)
+        // Démarrer la surveillance complète (service + workmanager + alarmes)
+        startFullMonitoring()
 
         setContent {
             AstreintyzerTheme {
                 AstreintyzerMainScreen(viewModel = viewModel)
             }
         }
+    }
+
+    private fun startFullMonitoring() {
+        // 1. Service de surveillance d'appel
+        CallMonitoringService.startMonitoring(this)
+
+        // 2. Alarme keep-alive (toutes les 30 min)
+        AlarmScheduler.startKeepAliveAlarm(this)
+
+        // 3. WorkManager watchdog (toutes les 15 min)
+        scheduleWatchdogWorker()
+    }
+
+    private fun scheduleWatchdogWorker() {
+        val workRequest = PeriodicWorkRequest.Builder(ServiceWatchdogWorker::class.java, 15, TimeUnit.MINUTES)
+            .setInitialDelay(5, TimeUnit.MINUTES)
+            .build()
+
+        WorkManager.getInstance(this).enqueueUniquePeriodicWork(
+            ServiceWatchdogWorker.WORK_NAME,
+            ExistingPeriodicWorkPolicy.KEEP,
+            workRequest
+        )
     }
 
     private fun requestBatteryOptimizationExemption() {

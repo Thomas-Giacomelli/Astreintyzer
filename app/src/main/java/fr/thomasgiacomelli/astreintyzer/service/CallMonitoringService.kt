@@ -26,6 +26,7 @@ class CallMonitoringService : Service() {
         const val NOTIFICATION_ID = 3001
         const val ACTION_START = "fr.thomasgiacomelli.astreintyzer.ACTION_START_MONITORING"
         const val ACTION_STOP = "fr.thomasgiacomelli.astreintyzer.ACTION_STOP_MONITORING"
+        const val ACTION_KEEP_ALIVE = "fr.thomasgiacomelli.astreintyzer.ACTION_KEEP_ALIVE"
 
         fun startMonitoring(context: Context) {
             val intent = Intent(context, CallMonitoringService::class.java).apply {
@@ -44,16 +45,25 @@ class CallMonitoringService : Service() {
             }
             context.startService(intent)
         }
+
+        fun sendKeepAlive(context: Context) {
+            val intent = Intent(context, CallMonitoringService::class.java).apply {
+                action = ACTION_KEEP_ALIVE
+            }
+            context.startService(intent)
+        }
     }
 
     private var telephonyManager: TelephonyManager? = null
     private var phoneStateListener: PhoneStateListener? = null
+    private var isListenerRegistered = false
 
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()
         telephonyManager = getSystemService(Context.TELEPHONY_SERVICE) as TelephonyManager
         initPhoneStateListener()
+        Log.i("CallMonitoringService", "Service créé")
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -66,6 +76,15 @@ class CallMonitoringService : Service() {
                 stopForegroundMonitoring()
                 stopSelf()
             }
+            ACTION_KEEP_ALIVE -> {
+                // Keep alive - juste vérifier que le listener est actif
+                ensureListenerRegistered()
+                Log.d("CallMonitoringService", "Keep alive reçu")
+            }
+            null -> {
+                // Redémarrage système (START_STICKY)
+                startForegroundMonitoring()
+            }
         }
         return START_STICKY
     }
@@ -73,18 +92,18 @@ class CallMonitoringService : Service() {
     private fun startForegroundMonitoring() {
         val notification = buildForegroundNotification()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            // API 29+ : utiliser le type dataSync
             startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         } else {
             startForeground(NOTIFICATION_ID, notification)
         }
-        registerPhoneStateListener()
+        ensureListenerRegistered()
         Log.i("CallMonitoringService", "Surveillance d'appel démarrée en foreground")
     }
 
     private fun stopForegroundMonitoring() {
         unregisterPhoneStateListener()
         stopForeground(true)
+        stopSelf()
         Log.i("CallMonitoringService", "Surveillance d'appel arrêtée")
     }
 
@@ -165,20 +184,40 @@ class CallMonitoringService : Service() {
         }
     }
 
+    private fun ensureListenerRegistered() {
+        if (!isListenerRegistered) {
+            registerPhoneStateListener()
+        }
+    }
+
     private fun registerPhoneStateListener() {
         telephonyManager?.let { tm ->
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                // API 33+ : utiliser listen avec flags
-                tm.listen(phoneStateListener!!, PhoneStateListener.LISTEN_CALL_STATE)
-            } else {
-                tm.listen(phoneStateListener!!, PhoneStateListener.LISTEN_CALL_STATE)
-            }
+            tm.listen(phoneStateListener!!, PhoneStateListener.LISTEN_CALL_STATE)
+            isListenerRegistered = true
+            Log.d("CallMonitoringService", "PhoneStateListener enregistré")
         }
     }
 
     private fun unregisterPhoneStateListener() {
-        telephonyManager?.let { tm ->
-            tm.listen(phoneStateListener!!, PhoneStateListener.LISTEN_NONE)
+        if (isListenerRegistered) {
+            telephonyManager?.listen(phoneStateListener!!, PhoneStateListener.LISTEN_NONE)
+            isListenerRegistered = false
+            Log.d("CallMonitoringService", "PhoneStateListener désenregistré")
+        }
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        super.onTaskRemoved(rootIntent)
+        // L'utilisateur a swipe l'app des recents - on redémarre le service
+        Log.i("CallMonitoringService", "onTaskRemoved - Redémarrage du service")
+        val restartIntent = Intent(this, CallMonitoringService::class.java).apply {
+            action = ACTION_START
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            startForegroundService(restartIntent)
+        } else {
+            startService(restartIntent)
         }
     }
 
@@ -186,7 +225,8 @@ class CallMonitoringService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
-        unregisterPhoneStateListener()
-        Log.i("CallMonitoringService", "Service détruit")
+        // NE PAS désenregistrer le listener ici - on laisse START_STICKY le redémarrer
+        // unregisterPhoneStateListener()  // COMMENTÉ VOLONTAIREMENT
+        Log.i("CallMonitoringService", "Service détruit (START_STICKY va le redémarrer)")
     }
 }
