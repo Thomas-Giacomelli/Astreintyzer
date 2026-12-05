@@ -31,15 +31,17 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.CallReceived
+import androidx.compose.material.icons.filled.CallMade
+import androidx.compose.material.icons.filled.CallMissed
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Settings
-import fr.thomasgiacomelli.astreintyzer.ui.dialogs.InfoDialog
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -50,6 +52,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -66,16 +69,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import fr.thomasgiacomelli.astreintyzer.data.entity.OnCallPeriodEntity
 import fr.thomasgiacomelli.astreintyzer.data.entity.TaskEntity
 import fr.thomasgiacomelli.astreintyzer.service.CallMonitoringService
 import fr.thomasgiacomelli.astreintyzer.ui.AstreintyzerViewModel
 import fr.thomasgiacomelli.astreintyzer.ui.components.TaskCard
+import fr.thomasgiacomelli.astreintyzer.ui.dialogs.CallImportDialog
 import fr.thomasgiacomelli.astreintyzer.ui.dialogs.DeleteTaskConfirmationDialog
 import fr.thomasgiacomelli.astreintyzer.ui.dialogs.EndPeriodDialog
+import fr.thomasgiacomelli.astreintyzer.ui.dialogs.InfoDialog
 import fr.thomasgiacomelli.astreintyzer.ui.dialogs.TaskDialog
 import fr.thomasgiacomelli.astreintyzer.ui.screens.SettingsDialog
 import fr.thomasgiacomelli.astreintyzer.ui.theme.AstreintyzerTheme
 import fr.thomasgiacomelli.astreintyzer.util.AlarmScheduler
+import fr.thomasgiacomelli.astreintyzer.util.CallLogHelper
 import fr.thomasgiacomelli.astreintyzer.util.CallStateManager
 import fr.thomasgiacomelli.astreintyzer.util.CsvExporter
 import fr.thomasgiacomelli.astreintyzer.util.EmailHelper
@@ -178,6 +185,24 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+// Fonction pour charger les appels depuis le journal d'appels (top-level pour être accessible depuis @Composable)
+suspend fun loadCallsFromLog(
+    context: Context,
+    period: OnCallPeriodEntity,
+    currentTasks: List<TaskEntity>
+): Pair<List<CallLogHelper.CallLogEntry>, List<CallLogHelper.CallLogEntry>> {
+    val allCalls = CallLogHelper.getCallsForPeriod(
+        context = context,
+        periodStart = period.startDate,
+        periodEnd = period.endDate
+    )
+
+    val newCalls = CallLogHelper.filterNewCalls(allCalls, currentTasks)
+    val alreadyImported = CallLogHelper.filterAlreadyImportedCalls(allCalls, currentTasks)
+
+    return Pair(newCalls, alreadyImported)
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AstreintyzerMainScreen(viewModel: AstreintyzerViewModel) {
@@ -204,9 +229,16 @@ fun AstreintyzerMainScreen(viewModel: AstreintyzerViewModel) {
     var defaultCallTimestamp by remember { mutableLongStateOf(0L) }
     var defaultCallDurationSeconds by remember { mutableLongStateOf(0L) }
 
+    // États pour l'import d'appels
+    var showCallImportDialog by remember { mutableStateOf(false) }
+    var callsToImport by remember { mutableStateOf<List<CallLogHelper.CallLogEntry>>(emptyList()) }
+    var alreadyImportedCalls by remember { mutableStateOf<List<CallLogHelper.CallLogEntry>>(emptyList()) }
+    var isLoadingCalls by remember { mutableStateOf(false) }
+
     val requiredPermissions = remember {
         buildList {
             add(Manifest.permission.READ_PHONE_STATE)
+            add(Manifest.permission.READ_CALL_LOG)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 add(Manifest.permission.POST_NOTIFICATIONS)
             }
@@ -270,18 +302,50 @@ fun AstreintyzerMainScreen(viewModel: AstreintyzerViewModel) {
         },
         floatingActionButton = {
             if (activePeriod != null) {
-                FloatingActionButton(
-                    onClick = {
-                        editingTask = null
-                        defaultCallTimestamp = 0L
-                        defaultCallDurationSeconds = 0L
-                        showTaskDialog = true
-                    }
+                Column(
+                    modifier = Modifier.padding(bottom = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Add,
-                        contentDescription = "Ajouter une tâche"
-                    )
+                    // Bouton Importer appels
+                    FloatingActionButton(
+                        onClick = {
+                            val period = activePeriod!!
+                            val currentTasks = tasks
+                            scope.launch {
+                                try {
+                                    val (newCalls, alreadyImported) = loadCallsFromLog(
+                                        context = context,
+                                        period = period,
+                                        currentTasks = currentTasks
+                                    )
+                                    callsToImport = newCalls
+                                    alreadyImportedCalls = alreadyImported
+                                    showCallImportDialog = true
+                                } catch (e: Exception) {
+                                    Log.e("AstreintyzerMainScreen", "Erreur chargement appels", e)
+                                }
+                            }
+                        }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.CallReceived,
+                            contentDescription = "Importer appels"
+                        )
+                    }
+                    // Bouton Nouvelle tâche
+                    FloatingActionButton(
+                        onClick = {
+                            editingTask = null
+                            defaultCallTimestamp = 0L
+                            defaultCallDurationSeconds = 0L
+                            showTaskDialog = true
+                        }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = "Ajouter une tâche"
+                        )
+                    }
                 }
             }
         }
@@ -430,8 +494,8 @@ fun AstreintyzerMainScreen(viewModel: AstreintyzerViewModel) {
                         // Vérifier si le service tourne
                         val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
                         val services = manager.getRunningServices(Integer.MAX_VALUE)
-                        val serviceRunning = services.any { 
-                            it.service.className == "fr.thomasgiacomelli.astreintyzer.service.CallMonitoringService" 
+                        val serviceRunning = services.any {
+                            it.service.className == "fr.thomasgiacomelli.astreintyzer.service.CallMonitoringService"
                         }
                         isMonitoring.value = serviceRunning
                         monitoringState.value = if (serviceRunning) "✅ Active (Foreground Service)" else "❌ Inactive"
@@ -445,9 +509,9 @@ fun AstreintyzerMainScreen(viewModel: AstreintyzerViewModel) {
                         Text(
                             text = monitoringState.value,
                             style = MaterialTheme.typography.bodyMedium,
-                            color = if (isMonitoring.value) 
-                                MaterialTheme.colorScheme.primary 
-                            else 
+                            color = if (isMonitoring.value)
+                                MaterialTheme.colorScheme.primary
+                            else
                                 MaterialTheme.colorScheme.error
                         )
                     }
@@ -638,6 +702,29 @@ fun AstreintyzerMainScreen(viewModel: AstreintyzerViewModel) {
                         Toast.makeText(context, "Erreur lors de la clôture de la période", Toast.LENGTH_SHORT).show()
                     }
                 }
+            }
+        )
+    }
+
+    if (showCallImportDialog) {
+        CallImportDialog(
+            callsToImport = callsToImport,
+            alreadyImportedCalls = alreadyImportedCalls,
+            onSkipCall = { call ->
+                callsToImport = callsToImport.filter { it != call }
+                if (callsToImport.isEmpty() && alreadyImportedCalls.isEmpty()) {
+                    showCallImportDialog = false
+                }
+            },
+            onCreateTask = { call ->
+                defaultCallTimestamp = call.date
+                defaultCallDurationSeconds = call.duration
+                editingTask = null
+                showCallImportDialog = false
+                showTaskDialog = true
+            },
+            onDismiss = {
+                showCallImportDialog = false
             }
         )
     }
