@@ -680,22 +680,40 @@ fun AstreintyzerMainScreen(viewModel: AstreintyzerViewModel) {
                         showEndPeriodDialog = false
                         if (result != null) {
                             val (closedPeriod, periodTasks) = result
-                            val csvUri = CsvExporter.generateCsvAndGetUri(
+                            val csvResult = CsvExporter.generateCsvAndGetUri(
                                 context = context,
                                 user = activeUser,
                                 period = closedPeriod,
                                 tasks = periodTasks
                             )
-                            if (csvUri != null) {
-                                EmailHelper.sendOnCallRecapEmail(
-                                    context = context,
-                                    user = activeUser,
-                                    period = closedPeriod,
-                                    tasks = periodTasks,
-                                    csvUri = csvUri
-                                )
+                            if (csvResult.success) {
+                                // Envoyer l'email avec l'URI pour le partage
+                                csvResult.uri?.let { uri ->
+                                    EmailHelper.sendOnCallRecapEmail(
+                                        context = context,
+                                        user = activeUser,
+                                        period = closedPeriod,
+                                        tasks = periodTasks,
+                                        csvUri = uri
+                                    )
+                                }
+                                
+                                // Message de confirmation avec info sur la sauvegarde
+                                val backupMsg = csvResult.filePath?.let { 
+                                    "\n💾 Sauvegarde locale : ${it}" 
+                                } ?: ""
+                                Toast.makeText(
+                                    context, 
+                                    "Période d'astreinte clôturée.$backupMsg\n📁 CSV sauvegardé dans l'app",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            } else {
+                                Toast.makeText(
+                                    context, 
+                                    "Erreur génération CSV : ${csvResult.errorMessage ?: "Inconnue"}",
+                                    Toast.LENGTH_LONG
+                                ).show()
                             }
-                            Toast.makeText(context, "Période d'astreinte clôturée.", Toast.LENGTH_LONG).show()
                         }
                     } catch (e: Exception) {
                         Log.e("MainActivity", "Erreur lors de la clôture de la période", e)

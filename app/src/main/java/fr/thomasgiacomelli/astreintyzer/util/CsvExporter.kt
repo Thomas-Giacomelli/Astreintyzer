@@ -21,6 +21,17 @@ object CsvExporter {
     private const val ROUNDING_THRESHOLD_MINUTES = 2
 
     /**
+     * Résultat de la génération du CSV
+     */
+    data class CsvResult(
+        val uri: Uri?,                    // URI FileProvider pour le partage
+        val filePath: String?,            // Chemin local du fichier (sauvegarde permanente)
+        val fileName: String,             // Nom du fichier
+        val success: Boolean,             // Succès de la génération
+        val errorMessage: String? = null  // Message d'erreur si échec
+    )
+
+    /**
      * Arrondit un timestamp à l'intervalle de 5 minutes le plus proche.
      * Règle : si plus de 2 minutes au-dessus d'une tranche de 5 min, on arrondit au supérieur,
      * sinon on arrondit à l'inférieur.
@@ -72,7 +83,7 @@ object CsvExporter {
         user: UserEntity?,
         period: OnCallPeriodEntity,
         tasks: List<TaskEntity>
-    ): Uri? {
+    ): CsvResult {
         return try {
             val dateFormat = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.FRANCE)
             val fileDateFormat = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.FRANCE)
@@ -107,23 +118,42 @@ object CsvExporter {
             }
 
             val fileName = "astreinte_recap_${fileDateFormat.format(Date())}.csv"
+            
+            // 1. Sauvegarde permanente dans le dossier files de l'app (ne sera pas effacée)
+            val backupDir = File(context.filesDir, "csv_exports").apply { mkdirs() }
+            val backupFile = File(backupDir, fileName)
+            
+            // 2. Fichier temporaire pour le partage (dans cache)
             val cacheDir = File(context.cacheDir, "csv_exports").apply { mkdirs() }
-            val file = File(cacheDir, fileName)
+            val cacheFile = File(cacheDir, fileName)
             
             // Écrire avec BOM UTF-8 pour compatibilité Excel
             val csvContent = csvBuilder.toString()
             val bom = byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()) // UTF-8 BOM
             val contentBytes = csvContent.toByteArray(StandardCharsets.UTF_8)
-            val outputStream = FileOutputStream(file)
-            outputStream.write(bom)
-            outputStream.write(contentBytes)
-            outputStream.close()
-
+            
+            // Écrire dans les deux fichiers
+            FileOutputStream(backupFile).use { it.write(bom); it.write(contentBytes) }
+            FileOutputStream(cacheFile).use { it.write(bom); it.write(contentBytes) }
+            
             val authority = "${context.packageName}.fileprovider"
-            FileProvider.getUriForFile(context, authority, file)
+            val uri = FileProvider.getUriForFile(context, authority, cacheFile)
+            
+            CsvResult(
+                uri = uri,
+                filePath = backupFile.absolutePath,
+                fileName = fileName,
+                success = true
+            )
         } catch (e: Exception) {
             Log.e("CsvExporter", "Erreur lors de la génération du fichier CSV", e)
-            null
+            CsvResult(
+                uri = null,
+                filePath = null,
+                fileName = "",
+                success = false,
+                errorMessage = e.message
+            )
         }
     }
 }
